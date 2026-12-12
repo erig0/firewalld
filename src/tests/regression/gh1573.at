@@ -1,0 +1,32 @@
+FWD_START_TEST([defer policy ACCEPT until ipsets applied], 307200)
+AT_KEYWORDS(ipset gh1573)
+
+AT_CHECK([sh -c '
+for I in $(seq 250); do
+    for J in $(seq 250); do
+        echo "10.10.${I}.${J}/32" >> ./entries
+    done
+done
+'], 0, [ignore])
+
+FWD_CHECK([--permanent --new-ipset gh1573 --type hash:net], 0, [ignore])
+FWD_CHECK([--permanent --ipset gh1573 --add-entries-from-file ./entries], 0, [ignore])
+FWD_CHECK([--permanent --zone=public --add-rich-rule="rule family=ipv4 source ipset=gh1573 drop"], 0, [ignore])
+
+dnl verify reload defers setting policy
+FWD_RELOAD()
+m4_if(nftables, FIREWALL_BACKEND, [
+    WAIT_UNTIL([NS_CMD([nft list table inet firewalld_policy_drop])])
+    WAIT_UNTIL([test "$(NS_CMD([nft list set inet firewalld gh1573 | grep -o 10.10 | wc -l]))" -eq 12503])
+    AT_CHECK([NS_CMD([nft list table inet firewalld_policy_drop])], [1], [ignore], [ignore])
+])
+
+dnl verify cold startup defers setting policy
+FWD_RESTART()
+m4_if(nftables, FIREWALL_BACKEND, [
+    WAIT_UNTIL([NS_CMD([nft list table inet firewalld_policy_drop])])
+    WAIT_UNTIL([test "$(NS_CMD([nft list set inet firewalld gh1573 | grep -o 10.10 | wc -l]))" -eq 12503])
+    AT_CHECK([NS_CMD([nft list table inet firewalld_policy_drop])], [1], [ignore], [ignore])
+])
+
+FWD_END_TEST()
