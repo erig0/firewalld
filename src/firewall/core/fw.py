@@ -748,7 +748,7 @@ class Firewall:
             raise original_ex
         else:
             self._state = "RUNNING"
-            self.set_policy("ACCEPT")
+            self.set_policy("ACCEPT", defer=True)
 
     def _loader_config_file_generator(self, path):
         if not os.path.isdir(path):
@@ -1065,7 +1065,23 @@ class Firewall:
             }
         return backend.build_set_policy_rules(policy, policy_details)
 
-    def set_policy(self, policy, policy_details=None, use_transaction=None):
+    def set_policy(
+        self, policy, policy_details=None, use_transaction=None, defer=False
+    ):
+        def _set_policy_deferred():
+            self.set_policy(policy, policy_details=policy_details)
+
+        if defer:
+            if hasattr(self, "_set_policy_worker_defer") and self._set_policy_worker_defer:
+                raise BugError("Multiple deferred set_policy() calls. Code does not handle that.")
+            self._set_policy_worker_defer = WorkerDeferred(_set_policy_deferred)
+            return
+
+        # cancel any existing deferred ones
+        if hasattr(self, "_set_policy_worker_defer") and self._set_policy_worker_defer:
+            self._set_policy_worker_defer.cancel()
+            self._set_policy_worker_defer = None
+
         with self.with_transaction(use_transaction) as transaction:
 
             log.debug1(
@@ -1315,7 +1331,7 @@ class Firewall:
 
         self._panic = _panic
         if not self._panic:
-            self.set_policy("ACCEPT")
+            self.set_policy("ACCEPT", defer=True)
 
         # If the FirewallBackend changed, then we must also cleanup the policy
         # for the old backend that was set to DROP above.
