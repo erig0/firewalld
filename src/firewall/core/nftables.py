@@ -3113,4 +3113,4 @@ class nftables:
         # blocking the main loop for too long.
         #
         for i in range(0, len(entries), 1000):
-            GLib.idle_add(lambda x: _idle_set_add_entries(x), entries[i : i + 1000])
+            WorkerDeferred(_idle_set_add_entries, entries[i : i + 1000])
